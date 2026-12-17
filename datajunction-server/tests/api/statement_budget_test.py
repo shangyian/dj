@@ -190,7 +190,11 @@ async def test_response_profile_serializes_like_the_default_profile(
     """
     The lean response profile serializes exactly as the full default profile.
     """
-    _, full = await _load_and_serialize(module__session, name, NodeOutput.load_options())
+    _, full = await _load_and_serialize(
+        module__session,
+        name,
+        NodeOutput.load_options(),
+    )
     _, lean = await _load_and_serialize(
         module__session,
         name,
@@ -302,13 +306,13 @@ async def test_can_copy_without_loading(
         ),
     ):
         async with factory() as fresh:
-            node = await Node.get_by_name(
+            loaded = await Node.get_by_name(
                 fresh,
                 "default.repair_order",
                 raise_if_not_exists=True,
             )
-            assert node is not None
-            assert can_copy_without_loading(node.current)
-            target, attributes = expire(node)
+            assert loaded is not None
+            assert can_copy_without_loading(loaded.current)
+            target, attributes = expire(loaded)
             fresh.expire(target, attributes)
-            assert not can_copy_without_loading(node.current)
+            assert not can_copy_without_loading(loaded.current)
