@@ -587,6 +587,11 @@ type Query {
     """Filter to dimension nodes that are not linked to by any other node"""
     orphanedDimension: Boolean! = false
 
+    """
+    Only nodes on their repo's default branch, dropping the copies held by other git branch namespaces. Nodes outside any git-backed namespace are kept; this matches gitInfo.isDefaultBranch not being false.
+    """
+    defaultBranchOnly: Boolean! = false
+
     """Filter to nodes matching ALL of these custom metadata conditions"""
     customMetadataFilters: [CustomMetadataFilterInput!] = null
 
@@ -656,6 +661,11 @@ type Query {
 
     """Filter to dimension nodes that are not linked to by any other node"""
     orphanedDimension: Boolean! = false
+
+    """
+    Only nodes on their repo's default branch, dropping the copies held by other git branch namespaces. Nodes outside any git-backed namespace are kept; this matches gitInfo.isDefaultBranch not being false.
+    """
+    defaultBranchOnly: Boolean! = false
 
     """Filter to nodes matching ALL of these custom metadata conditions"""
     customMetadataFilters: [CustomMetadataFilterInput!] = null

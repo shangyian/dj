@@ -4,16 +4,20 @@ from __future__ import annotations
 
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, case, func, select
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
     Mapped,
     joinedload,
     load_only,
     mapped_column,
+    aliased,
     relationship,
     selectinload,
 )
+from sqlalchemy.sql import Select
 from sqlalchemy.sql.operators import is_, or_
 
 from datajunction_server.database.base import Base
@@ -23,6 +27,7 @@ from datajunction_server.models.node import NodeMinimumDetail
 from datajunction_server.models.node_type import NodeType
 from datajunction_server.sql.dag import _node_output_options
 from datajunction_server.typing import UTCDatetime
+from datajunction_server.utils import SEPARATOR
 
 
 class NodeNamespace(Base):
@@ -273,3 +278,120 @@ class NodeNamespace(Base):
         result = await session.execute(list_nodes_query)
         nodes = result.unique().scalars().all()
         return nodes
+
+
+def non_default_branch_namespaces() -> Select:
+    """
+    The distinct node namespaces whose git info reports ``is_default_branch`` as
+    false, as a ``SELECT namespace``. It computes in SQL what
+    ``resolve_git_info_from_map`` computes per namespace, so the two agree exactly:
+
+    - A namespace belongs to its nearest ancestor-or-self with a ``git_branch``.
+      No such ancestor, or no ``github_repo_path`` anywhere it resolves from: the
+      namespace is not on a branch and is not in the result.
+    - Otherwise the branch is the default when it equals the first non-empty
+      ``default_branch``, read from the branch's parent namespace when that lies
+      outside the string hierarchy, then from the namespace and its ancestors,
+      nearest first. A branch with no resolvable default branch is not the default.
+
+    Ancestors are compared as whole ``.``-separated parts, so ``a.b`` never
+    matches ``a.bc``. Namespaces come from ``node`` and are matched to
+    ``nodenamespace`` by primary key, so a node namespace with no row still
+    resolves through its ancestors.
+    """
+    node = aliased(Node)
+    ns = select(node.namespace.label("n")).distinct().cte("ns")
+    split = func.string_to_array(ns.c.n, SEPARATOR, type_=ARRAY(String))
+    unnested = (
+        func.unnest(split)
+        .table_valued("part", with_ordinality="i")
+        .render_derived()
+        .lateral("t")
+    )
+    chain = (
+        select(
+            ns.c.n,
+            unnested.c.i,
+            func.array_to_string(split[1 : unnested.c.i], SEPARATOR).label("anc"),
+        )
+        .select_from(ns)
+        .join(unnested, sa.true())
+        .cte("chain")
+    )
+    row = aliased(NodeNamespace)
+    chain_rows = (
+        select(
+            chain.c.n,
+            chain.c.i.label("rank"),
+            row.github_repo_path,
+            row.git_branch,
+            row.default_branch,
+            row.parent_namespace,
+        )
+        .select_from(chain)
+        .join(row, row.namespace == chain.c.anc)
+        .cte("chain_rows")
+    )
+    # The nearest ancestor-or-self that is on a git branch.
+    branch = (
+        select(
+            chain_rows.c.n,
+            chain_rows.c.git_branch,
+            chain_rows.c.parent_namespace,
+        )
+        .where(chain_rows.c.git_branch.is_not(None), chain_rows.c.git_branch != "")
+        .distinct(chain_rows.c.n)
+        .order_by(chain_rows.c.n, chain_rows.c.rank.desc())
+        .cte("branch")
+    )
+    # Rows git config resolves from, most specific first: a branch's parent outside
+    # the hierarchy leads, then the namespace and its ancestors.
+    parent = aliased(NodeNamespace)
+    inherited = (
+        select(
+            chain_rows.c.n,
+            chain_rows.c.rank,
+            chain_rows.c.github_repo_path,
+            chain_rows.c.default_branch,
+        )
+        .select_from(chain_rows)
+        .join(branch, branch.c.n == chain_rows.c.n)
+        .union_all(
+            select(
+                branch.c.n,
+                sa.literal(10**6),
+                parent.github_repo_path,
+                parent.default_branch,
+            )
+            .select_from(branch)
+            .join(parent, parent.namespace == branch.c.parent_namespace)
+            .where(
+                ~sa.exists().where(
+                    chain.c.n == branch.c.n,
+                    chain.c.anc == parent.namespace,
+                ),
+            ),
+        )
+        .cte("candidates")
+    )
+    resolved = (
+        select(
+            inherited.c.n,
+            func.bool_or(inherited.c.github_repo_path != "").label("has_repo"),
+            func.array_agg(
+                aggregate_order_by(inherited.c.default_branch, inherited.c.rank.desc()),
+            )
+            .filter(inherited.c.default_branch != "")[1]
+            .label("default_branch"),
+        )
+        .group_by(inherited.c.n)
+        .cte("resolved")
+    )
+    return (
+        select(branch.c.n)
+        .join(resolved, resolved.c.n == branch.c.n)
+        .where(
+            resolved.c.has_repo,
+            resolved.c.default_branch.is_distinct_from(branch.c.git_branch),
+        )
+    )

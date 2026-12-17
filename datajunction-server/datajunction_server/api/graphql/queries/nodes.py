@@ -207,6 +207,16 @@ async def find_nodes(
             description="Filter to dimension nodes that are not linked to by any other node",
         ),
     ] = False,
+    default_branch_only: Annotated[
+        bool,
+        strawberry.argument(
+            description=(
+                "Only nodes on their repo's default branch, dropping the copies held "
+                "by other git branch namespaces. Nodes outside any git-backed "
+                "namespace are kept; this matches gitInfo.isDefaultBranch not being false."
+            ),
+        ),
+    ] = False,
     custom_metadata_filters: Annotated[
         list[CustomMetadataFilterInput] | None,
         strawberry.argument(
@@ -255,6 +265,7 @@ async def find_nodes(
         node_types=node_types,
         namespace=namespace,
         tags=tags,
+        default_branch_only=default_branch_only,
         connection=False,
         unsupported={
             "search": search,
@@ -296,6 +307,7 @@ async def find_nodes(
         statuses=statuses,
         has_materialization=has_materialization,
         orphaned_dimension=orphaned_dimension,
+        default_branch_only=default_branch_only,
         custom_metadata_filters=pyd_filters,
         limit=limit,
         order_by=order_by,
@@ -434,6 +446,16 @@ async def find_nodes_paginated(
             description="Filter to dimension nodes that are not linked to by any other node",
         ),
     ] = False,
+    default_branch_only: Annotated[
+        bool,
+        strawberry.argument(
+            description=(
+                "Only nodes on their repo's default branch, dropping the copies held "
+                "by other git branch namespaces. Nodes outside any git-backed "
+                "namespace are kept; this matches gitInfo.isDefaultBranch not being false."
+            ),
+        ),
+    ] = False,
     custom_metadata_filters: Annotated[
         list[CustomMetadataFilterInput] | None,
         strawberry.argument(
@@ -475,6 +497,7 @@ async def find_nodes_paginated(
         node_types=node_types,
         namespace=namespace,
         tags=tags,
+        default_branch_only=default_branch_only,
         unsupported={
             "search": search,
             "fragment": fragment,
@@ -519,6 +542,7 @@ async def find_nodes_paginated(
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             search=search,
             custom_metadata_filters=pyd_filters,
             # Ranking is for the unpaginated query; a rank-ordered first page can't
@@ -547,6 +571,7 @@ async def find_nodes_paginated(
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             search=search,
             custom_metadata_filters=pyd_filters,
         )

@@ -1179,6 +1179,7 @@ class Node(Base):
         statuses: list[NodeStatus] | None = None,
         has_materialization: bool = False,
         orphaned_dimension: bool = False,
+        default_branch_only: bool = False,
         search: str | None = None,
         order_by: MappedColumn | None = None,
         custom_metadata_filters: list[CustomMetadataFilter] | None = None,
@@ -1421,6 +1422,16 @@ class Node(Base):
                 ~Node.id.in_(select(linked_dimension_subquery)),
             )
 
+        # Keep nodes on their repo's default branch (or not in a git namespace)
+        if default_branch_only:
+            from datajunction_server.database.namespace import (
+                non_default_branch_namespaces,
+            )
+
+            statement = statement.where(
+                Node.namespace.not_in(non_default_branch_namespaces()),
+            )
+
         # Filter by custom_metadata predicates (JSONB column on NodeRevision)
         if custom_metadata_filters:
             if not join_revision:
@@ -1508,6 +1519,7 @@ class Node(Base):
         statuses: list[NodeStatus] | None = None,
         has_materialization: bool = False,
         orphaned_dimension: bool = False,
+        default_branch_only: bool = False,
         search: str | None = None,
         custom_metadata_filters: list[CustomMetadataFilter] | None = None,
         rank_search: bool = True,
@@ -1542,6 +1554,7 @@ class Node(Base):
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             search=search,
             order_by=order_by,
             custom_metadata_filters=custom_metadata_filters,
@@ -1613,6 +1626,7 @@ class Node(Base):
         statuses: list[NodeStatus] | None = None,
         has_materialization: bool = False,
         orphaned_dimension: bool = False,
+        default_branch_only: bool = False,
         search: str | None = None,
         custom_metadata_filters: list[CustomMetadataFilter] | None = None,
     ) -> int:
@@ -1637,6 +1651,7 @@ class Node(Base):
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             search=search,
             custom_metadata_filters=custom_metadata_filters,
         )

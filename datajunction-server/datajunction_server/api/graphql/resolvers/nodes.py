@@ -243,6 +243,7 @@ async def find_nodes_by(
     statuses: list[NodeStatus] | None = None,
     has_materialization: bool = False,
     orphaned_dimension: bool = False,
+    default_branch_only: bool = False,
     search: str | None = None,
     custom_metadata_filters: list[CustomMetadataFilter] | None = None,
     rank_search: bool = True,
@@ -309,6 +310,7 @@ async def find_nodes_by(
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             dimensions=dimensions,
             tables=tables,
             search=search,
@@ -349,6 +351,7 @@ async def count_nodes_by(
     statuses: list[NodeStatus] | None = None,
     has_materialization: bool = False,
     orphaned_dimension: bool = False,
+    default_branch_only: bool = False,
     search: str | None = None,
     custom_metadata_filters: list[CustomMetadataFilter] | None = None,
 ) -> int:
@@ -384,6 +387,7 @@ async def count_nodes_by(
             statuses=statuses,
             has_materialization=has_materialization,
             orphaned_dimension=orphaned_dimension,
+            default_branch_only=default_branch_only,
             search=search,
             custom_metadata_filters=custom_metadata_filters,
         )

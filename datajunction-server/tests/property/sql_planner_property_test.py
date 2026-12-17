@@ -242,22 +242,25 @@ class Case:
     cursor_page: int | None
     tags: list[str] | None = None
     plain_list: bool = False  # ``findNodes`` instead of ``findNodesPaginated``
+    default_branch_only: bool = False
 
     def query(self) -> str:
         node = " ".join(s.render() for s in self.node)
         if self.plain_list:
             return (
                 "query Q($limit: Int, $names: [String!], $types: [NodeType!], "
-                "$ns: String, $tags: [String!]) { findNodes(limit: $limit, "
-                "names: $names, nodeTypes: $types, namespace: $ns, tags: $tags) "
+                "$ns: String, $tags: [String!], $dbo: Boolean) { findNodes(limit: $limit, "
+                "names: $names, nodeTypes: $types, namespace: $ns, tags: $tags, "
+                "defaultBranchOnly: $dbo) "
                 f"{{ {node} }} }}"
             )
         page = f"pageInfo {{ {' '.join(self.page_info)} }}" if self.page_info else ""
         return (
             "query Q($limit: Int, $after: String, $names: [String!], "
-            "$types: [NodeType!], $ns: String, $tags: [String!]) "
+            "$types: [NodeType!], $ns: String, $tags: [String!], $dbo: Boolean) "
             "{ findNodesPaginated(limit: $limit, after: $after, names: $names, "
-            "nodeTypes: $types, namespace: $ns, tags: $tags) { "
+            "nodeTypes: $types, namespace: $ns, tags: $tags, "
+            "defaultBranchOnly: $dbo) { "
             f"{page} edges {{ node {{ {node} }} }} }} }}"
         )
 
@@ -271,6 +274,7 @@ class Case:
             "types": self.node_types,
             "ns": self.namespace,
             "tags": self.tags,
+            "dbo": self.default_branch_only,
         }
 
 
@@ -291,6 +295,7 @@ cases = st.builds(
     tags=st.none()
     | st.lists(st.sampled_from(["alpha", "beta", "none"]), min_size=1, max_size=3),
     plain_list=st.booleans(),
+    default_branch_only=st.booleans(),
 )
 
 
@@ -377,6 +382,15 @@ async def world(module__client_with_roads: AsyncClient, module__session: AsyncSe
         "update nodenamespace set github_repo_path = 'org/repo', git_branch = 'main', "
         "default_branch = 'main' where namespace = 'default'",
     )
+    # A feature branch of the git-backed namespace, holding a copy of a node.
+    await run(
+        "insert into nodenamespace (namespace, git_branch, parent_namespace, "
+        "git_only, is_governed_boundary) values ('feature', 'feature', 'default', "
+        "false, false)",
+    )
+    await run(
+        "update node set namespace = 'feature' where name = 'default.dispatcher'",
+    )
     # Columns that tie on ``order``.
     await run(
         f'update "column" set "order" = 1 where node_revision_id = {current}',
@@ -455,6 +469,7 @@ async def cursor_for(world: World, case: Case) -> str | None:
             case.namespace,
             None,
             case.tags,
+            default_branch_only=case.default_branch_only,
         )
         with sql_planner(False):
             page = await post(
