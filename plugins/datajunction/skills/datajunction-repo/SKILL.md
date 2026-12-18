@@ -222,6 +222,7 @@ mode: published
 ```
 
 **Notes:**
+- To fill dimension columns when a left join finds no match, add `default_values` to the link, keyed by column type (e.g. `default_values: {string: Unknown, integer: -1}`). Columns whose type has no entry stay NULL. The single `default_value` is deprecated and warns on deploy.
 - Column types are auto-inferred from the source table schema
 - `display_name` provides human-readable labels for UI
 - `join_type` can be `left`, `right`, or `inner` (defaults to `left`)

@@ -96,6 +96,36 @@ dimension_links:
 - `right` - Right outer join
 - `inner` - Inner join (only matching rows)
 
+### Defaults for Unmatched Rows
+
+With a left join, columns from the dimension are NULL when no row matches. Set `default_values` on the link to fill them in. It maps a column type (`string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`) to the value to use:
+
+```yaml
+dimension_links:
+  - type: join
+    dimension_node: common.dimensions.users
+    join_on: finance.transactions.user_id = common.dimensions.users.user_id
+    default_values:
+      string: Unknown
+      integer: -1
+      date: "1970-01-01"
+```
+
+Or through the API, on `POST /nodes/{name}/link`:
+
+```json
+{
+  "dimension_node": "common.dimensions.users",
+  "join_type": "left",
+  "join_on": "finance.transactions.user_id = common.dimensions.users.user_id",
+  "default_values": {"string": "Unknown", "integer": -1}
+}
+```
+
+- Columns whose type has no entry stay NULL.
+- The default applies when the column is selected, grouped by, or filtered on. A filter on a defaulted column compares against the default value.
+- The older single `default_value` still works and applies to every column from the dimension, but it warns on deploy. Use `default_values` instead. The two cannot be set together.
+
 ### Where to Define Them
 
 Dimension links can be defined on **three node types**:

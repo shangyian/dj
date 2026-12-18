@@ -289,61 +289,129 @@ DJ will distinguish between the two dimension roles with the following syntax:
 Or more generally, `<dimension>[<role>]`. The `[role]` part can be safely omitted if there is only a single role
 defined for that dimension.
 
-#### Default Values for NULL Handling
+#### Default Values for Unmatched Rows
 
-When using `LEFT` or `RIGHT` join types for dimension links, unmatched rows will produce NULL values for dimension
-columns. You can configure `default_values` on the dimension link to provide a fallback per column type:
+With a `LEFT` or `RIGHT` join, a row with no match in the dimension gets NULL for every dimension column. You can set
+`default_values` on the link to choose what those rows show instead. It is a map from a column type to the literal
+to use for columns of that type:
 
+{{< tabs "default values" >}}
+{{< tab "yaml" >}}
 ```yaml
 dimension_links:
   - type: join
-    dimension_node: shared.plan
+    dimension_node: default.plans
     join_type: left
-    join_on: fact.plan_id = shared.plan.plan_id
+    join_on: default.events.plan_id = default.plans.plan_id
     default_values:
       string: Unknown
       integer: -1
       date: "1970-01-01"
 ```
+{{< /tab >}}
+{{< tab "curl" >}}
+```sh
+curl -X 'POST' \
+  'http://localhost:8000/nodes/default.events/link' \
+  -H 'accept: application/json' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "dimension_node": "default.plans",
+    "join_type": "left",
+    "join_on": "default.events.plan_id = default.plans.plan_id",
+    "default_values": {"string": "Unknown", "integer": -1, "date": "1970-01-01"}
+  }'
+```
+{{< /tab >}}
+{{< /tabs >}}
 
-`default_values` maps a type category to a fallback of that type. The categories are:
+The supported types are `string`, `integer`, `decimal`, `boolean`, `date`, and `timestamp`. DJ checks each value when
+you save the link, so `integer: abc`, `date: tomorrow`, or a type name outside this list is rejected.
 
-| Category | Column types | Rendered as |
-| ---- | ---- | ---- |
-| `string` | `string`, `varchar`, `char` | `'Unknown'` |
-| `integer` | `tinyint`, `smallint`, `int`, `bigint` | `-1` |
-| `decimal` | `float`, `double`, `real`, `decimal(p,s)` | `0.5` |
-| `boolean` | `boolean` | `False` |
-| `date` | `date` | `DATE '1970-01-01'` |
-| `timestamp` | `timestamp`, with or without time zone | `TIMESTAMP '1970-01-01 00:00:00'` |
+Each dimension column uses the entry that matches its own type:
 
-DJ wraps each projected dimension column in `COALESCE` using the entry for that column's type:
+| Type | Column types it covers | Example entry | Rendered as |
+| ---- | ---- | ---- | ---- |
+| `string` | `string`, `varchar`, `char`, `text` | `Unknown` | `'Unknown'` |
+| `integer` | `tinyint`, `smallint`, `int`, `integer`, `bigint`, `long` | `-1` | `-1` |
+| `decimal` | `float`, `double`, `real`, `decimal(p,s)`, `numeric`, `number` | `0.5` | `0.5` |
+| `boolean` | `boolean` | `false` | `False` |
+| `date` | `date` | `"1970-01-01"` | `DATE '1970-01-01'` |
+| `timestamp` | `timestamp`, with or without a time zone | `"1970-01-01T00:00:00"` | `TIMESTAMP '1970-01-01 00:00:00'` |
+
+A `decimal(10,2)` column and a `double` column both take the `decimal` entry. A column with no matching entry, or a
+type that has no category such as `binary`, stays NULL for unmatched rows. Updating a link replaces its whole
+`default_values` map, so list every type you want to keep.
+
+##### Generated SQL
+
+The examples below link `default.events` to a `default.plans` dimension with
+`default_values: {string: Unknown, integer: -1}`, where `plan_name` is a string and `tier` is an integer. The SQL is
+shortened to the relevant lines.
+
+Requesting attributes wraps each one in `COALESCE` with the default for its type:
 
 ```sql
-SELECT COALESCE(plan.name, 'Unknown') AS plan_name,
-       COALESCE(plan.tier, -1) AS tier,
-       plan.score AS score
-FROM fact
-LEFT JOIN plan ON fact.plan_id = plan.plan_id
+SELECT COALESCE(t2.plan_name, 'Unknown') AS plan_name,
+       COALESCE(t2.tier, -1) AS tier
+FROM default_events t1
+LEFT OUTER JOIN default_plans t2 ON t1.plan_id = t2.plan_id
 ```
 
-A column whose type has no entry (`score` above, a `double`) is left as-is, with no `COALESCE`.
+Requesting only the dimension's key, such as `default.plans.plan_id`, lets DJ skip the join and read the key from the
+events table's own foreign key. Events with no matching plan still show the default:
 
-This is useful when:
-- You want to ensure dimension columns never return NULL in query results
-- Downstream consumers expect non-null values for grouping or display
-- You want to provide meaningful labels like "Unknown", "N/A", or "Other" for unmatched rows
+```sql
+SELECT COALESCE(t1.plan_id, -1) AS plan_id,
+       SUM(t1.elapsed_secs) AS elapsed_secs_sum
+FROM default_events t1
+GROUP BY COALESCE(t1.plan_id, -1)
+```
+
+A filter on a defaulted column compares the value the query shows. Filtering on `default.plans.plan_name = 'Unknown'`
+therefore keeps the unmatched events, and DJ applies the filter after the join instead of inside the dimension's own
+query, where it would remove the rows that the default fills in:
+
+```sql
+SELECT COALESCE(t2.plan_name, 'Unknown') AS plan_name, ...
+FROM default_events t1
+LEFT OUTER JOIN default_plans t2 ON t1.plan_id = t2.plan_id
+WHERE COALESCE(t2.plan_name, 'Unknown') = 'Unknown'
+```
+
+Grouping by a defaulted column uses the same expression as the SELECT, so unmatched events and events whose plan is
+really named `Unknown` land in one group:
+
+```sql
+SELECT COALESCE(t2.plan_name, 'Unknown') AS plan_name,
+       SUM(t1.elapsed_secs) AS elapsed_secs_sum
+FROM default_events t1
+LEFT OUTER JOIN default_plans t2 ON t1.plan_id = t2.plan_id
+GROUP BY COALESCE(t2.plan_name, 'Unknown')
+```
+
+##### Defaults and COALESCE in the Dimension Node
+
+If a dimension node's own query uses `COALESCE`, for example `COALESCE(plan_name, 'Unknown') AS plan_name`, that only
+fills NULLs inside rows the dimension has. An event whose plan is missing from the dimension never reaches that
+expression, and its `plan_name` is NULL after the join. A link default is applied after the join, so it covers those
+unmatched rows as well as NULLs that were already in matched rows. Use `COALESCE` in the dimension when you want a
+fallback for every consumer of the dimension, and `default_values` when unmatched rows should show a value for this
+particular link.
+
+##### The Single `default_value`
+
+Older links may set one `default_value`, a single string, number, or boolean. It applies to every column of the
+dimension, so it is wrapped around all projected columns, rendered to suit each column's type where it can be (a
+numeric column gets a bare number, and a value that doesn't fit the column's type is quoted as a string). It is still
+accepted, but a single value rarely suits columns of different types, for example `'Unknown'` on an integer column.
+Deploying a link with `default_value` produces a warning. Prefer `default_values`, and use
+`default_values: {string: <value>}` to get the string-only behavior that `default_value` was usually meant for. A link
+cannot set both fields, and setting one on an existing link clears the other.
 
 {{< alert icon="👉" >}}
-`default_value`, a single value applied to every column of the dimension, is deprecated and setting it produces a
-warning on deployment. A single value cannot suit columns of different types, for example `'Unknown'` on an integer
-column. To get the string-only behavior it was meant for, use `default_values: {string: <value>}`. A link cannot set
-both `default_value` and `default_values`.
-{{< /alert >}}
-
-{{< alert icon="👉" >}}
-Defaults are only applicable when using `LEFT` or `RIGHT` join types, as these are the join types
-that can produce NULL values from unmatched rows.
+Defaults only matter for `LEFT` and `RIGHT` join types, as these are the join types that can produce NULL values from
+unmatched rows.
 {{< /alert >}}
 
 #### Spark Join Strategy Hints

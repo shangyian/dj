@@ -154,7 +154,7 @@ dimension_links:
   - type: join
     dimension_node: ${prefix}roads.us_state
     join_on: ${prefix}roads.local_hard_hats.state_id = ${prefix}roads.us_state.state_id
-    default_values:  # Optional: per-type fallbacks for NULL values from LEFT JOIN
+    default_values:  # Optional: per-type values for rows with no match in the dimension
       string: Unknown
       integer: -1
   - type: reference
@@ -170,8 +170,8 @@ dimension_links:
 | `join_on` | Yes, unless `join_type` is `cross` | The join condition, equating this node's foreign key column(s) to the dimension's primary key. There is no inference: a spec says nothing about which column is the foreign key, so the clause must be written out. |
 | `join_type` | No | The type of join (one of `left`, `right`, `inner`, `full`, `cross`). Defaults to `left`. |
 | `role` | No | The role this dimension represents |
-| `default_value` | No | **Deprecated**, use `default_values`. A string, number, or boolean fallback for NULL results from LEFT/RIGHT joins. It is applied to every column of the dimension as `COALESCE(column, default_value)`, and setting it produces a deployment warning. |
-| `default_values` | No | A map from column type category (`string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`) to a fallback value of that type, e.g. `{string: Unknown, integer: -1, date: "1970-01-01"}`. Each dimension column is wrapped in `COALESCE` with the entry for its type; columns whose type has no entry are left as-is. Mutually exclusive with `default_value`. |
+| `default_value` | No | **Deprecated**, use `default_values`. A single string, number, or boolean used for rows with no match in the dimension. It applies to every column of the dimension as `COALESCE(column, default_value)`, and deploying a link that sets it produces a warning. Prefer `default_values` because one value rarely suits columns of different types. |
+| `default_values` | No | A map from column type (`string`, `integer`, `decimal`, `boolean`, `date`, `timestamp`) to the value used when the join finds no match, e.g. `{string: Unknown, integer: -1, date: "1970-01-01"}`. Each dimension column is wrapped in `COALESCE` with the entry for its own type; columns whose type has no entry stay NULL. Mutually exclusive with `default_value`. See [Default Values for Unmatched Rows](../dimension-links/#default-values-for-unmatched-rows). |
 | `spark_hints` | No | Spark join strategy hint for this dimension join. One of `broadcast`, `merge`, `shuffle_hash`, `shuffle_replicate_nl`. Emitted as a hint comment in the generated SELECT. Has no effect on non-Spark engines. |
 
 | Reference Link Fields | Required?  | Description |

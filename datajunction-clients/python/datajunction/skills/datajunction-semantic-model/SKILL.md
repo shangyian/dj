@@ -144,6 +144,8 @@ Same applies to dim-to-dim joins (e.g., `users → countries → regions`) — e
 
 See the `datajunction` skill's "Dimension Links" section for the mechanics; this is about *when* to use them — which is essentially always.
 
+If a fact row can lack a matching dimension row, set `default_values` on the link (per column type, e.g. `string: Unknown`) so slices show a named bucket instead of NULL. The `datajunction` skill shows the syntax.
+
 ---
 
 ## Metrics
